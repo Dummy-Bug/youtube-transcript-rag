@@ -2,7 +2,7 @@ from fastapi import FastAPI
 
 from dotenv import load_dotenv
 
-from app.controllers import health_controller
+from app.controllers import health_controller, document_controller
 
 load_dotenv()
 
@@ -13,6 +13,7 @@ settings = get_settings()
 app = FastAPI(title=settings.app_name)
 
 app.include_router(health_controller.router)
+app.include_router(document_controller.router)
 
 
 @app.get("/")

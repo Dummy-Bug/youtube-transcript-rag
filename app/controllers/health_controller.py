@@ -9,7 +9,7 @@ router = APIRouter(
 )
 
 
-@router.get("", response_model=HealthResponse, summary="Health check end-point")
+@router.get(path="", response_model=HealthResponse, summary="Health check end-point")
 async def health_check() -> HealthResponse:
     return HealthResponse(
         status="ok/healthy",
