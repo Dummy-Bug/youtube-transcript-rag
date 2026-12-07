@@ -25,19 +25,19 @@ async def parse_documents_activity(local_path: str, filename: str) -> list[dict]
 
 
 @activity.defn(name="chunk_documents_activity")
-async def chunk_documents_activity(documents_dict: list[dict]) -> list[dict]:
-    activity.logger.info(f"Chunking {len(documents_dict)} documents")
+async def chunk_documents_activity(document_dicts: list[dict]) -> list[dict]:
+    activity.logger.info(f"Chunking {len(document_dicts)} documents")
 
     service = DocumentService()
-    chunked_docs: list[Document] = service.split_documents(_from_dicts(payload=documents_dict))
+    chunked_docs: list[Document] = service.split_documents(_from_dicts(payload=document_dicts))
     return _to_dicts(chunked_docs)
 
 
 @activity.defn(name="index_documents_activity")
-async def index_documents_activity(chunks_dict: list[dict]) -> int:
-    if not chunks_dict:
+async def index_documents_activity(chunk_dicts: list[dict]) -> int:
+    if not chunk_dicts:
         return 0
     repo = VectorStoreRepository()
-    ids = repo.add_documents(_from_dicts(chunks_dict))
+    ids = repo.add_documents(_from_dicts(chunk_dicts))
     activity.logger.info(f"Indexed {len(ids)} chunks")
     return len(ids)
