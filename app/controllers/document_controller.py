@@ -1,9 +1,10 @@
 from fastapi import APIRouter, UploadFile, File, HTTPException
 
 from app.configs.settings import get_settings
-from app.schemas.api import DocumentBatchUploadResponse
+from app.schemas.api import DocumentBatchUploadResponse, AsyncIngestionStartedResponse, IngestionStatusResponse
 from app.services.ingestion_service import IngestionService
 from app.utils.logger import get_logger
+from app.utils.temporal_helpers import use_temporal
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -12,10 +13,10 @@ router = APIRouter(prefix="/documents", tags=["documents"])
 @router.post(
     path="/upload",
     summary="Upload a document to be indexed in the vector store",
-    response_model=DocumentBatchUploadResponse)
+    response_model=DocumentBatchUploadResponse | AsyncIngestionStartedResponse)
 async def upload_documents(
         files: list[UploadFile] = File(..., description="The files to upload")
-) -> DocumentBatchUploadResponse:
+) -> DocumentBatchUploadResponse | AsyncIngestionStartedResponse:
     settings = get_settings()
     if not files:
         raise HTTPException(status_code=400, detail="No files provided. At least one file is required.")
@@ -34,6 +35,16 @@ async def upload_documents(
             raise HTTPException(status_code=400, detail="File is empty. Please provide a non-empty file.")
         file_pairs.append((file.filename, content))
 
+    if use_temporal():
+        from app.services.temporal_ingestion_service import TemporalIngestionService
+        temporal_svc = TemporalIngestionService()
+        try:
+            result = await temporal_svc.start_batch_ingestion(file_pairs)
+        except Exception as e:
+            logger.error(f"Error starting batch ingestion: {e}")
+            raise HTTPException(status_code=500, detail=str(e))
+        return AsyncIngestionStartedResponse(**result)
+
     service = IngestionService()
     try:
         payload = service.ingest_files_sync(file_pairs)
@@ -49,3 +60,23 @@ async def upload_documents(
         files_total=payload["files_total"],
         message=payload["message"]
     )
+
+
+@router.get(
+    "/ingestions/{workflow_id}",
+    summary="Get the status of an asynchronous ingestion workflow",
+    response_model=IngestionStatusResponse,
+)
+async def get_ingestion_status(workflow_id: str) -> IngestionStatusResponse:
+    """Get the status of an asynchronous ingestion workflow."""
+    if not use_temporal():
+        raise HTTPException(status_code=400, detail="Asynchronous ingestion is not enabled.")
+
+    from app.services.temporal_ingestion_service import TemporalIngestionService
+    temporal_svc = TemporalIngestionService()
+    try:
+        result = await temporal_svc.get_ingestion_status(workflow_id)
+    except Exception as e:
+        logger.error(f"Error getting ingestion status: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+    return IngestionStatusResponse(**result)
