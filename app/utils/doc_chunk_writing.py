@@ -23,7 +23,7 @@ def write_documents_to_jsonl(path: Path, documents: list[Document]) -> int:
     with path.open(mode="w", encoding="utf-8") as writer:
         for doc in documents:
             record = {"page_content": doc.page_content, "metadata": doc.metadata}
-            writer.write(json.dumps(record, ensure_ascii=False))
+            writer.write(json.dumps(record, ensure_ascii=False) + "\n")
             count += 1
 
     return count

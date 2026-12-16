@@ -85,7 +85,7 @@ class BatchIngestionWorkflow:
             #     indexed += count
 
             indexed = 0
-            for start in range(0, chunks["chunks_count"], batch_size):
+            for start in range(0, chunks["records_written"], batch_size):
                 count = await workflow.execute_activity(
                     index_documents_from_jsonl_activity,
                     args=[chunks["write_path"], start, batch_size],

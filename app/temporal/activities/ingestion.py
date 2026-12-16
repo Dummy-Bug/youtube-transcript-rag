@@ -6,7 +6,11 @@ from temporalio import activity
 
 from app.repositories.vector_store_repository import VectorStoreRepository
 from app.services.document_service import DocumentService
-from app.utils.doc_chunk_writing import spill_path_for_upload, write_documents_to_jsonl, read_documents_from_jsonl_batch
+from app.utils.doc_chunk_writing import (
+    read_documents_from_jsonl_batch,
+    spill_path_for_upload,
+    write_documents_to_jsonl,
+)
 
 
 def _to_dicts(documents: list[Document]) -> list[dict]:
@@ -34,7 +38,7 @@ async def parse_documents_to_jsonl_activity(local_path: str, filename: str) -> d
     activity.logger.info(f"Parsing documents from {local_path} to {write_path}")
 
     service = DocumentService()
-    docs: list[Document] = service.load_file(Path(local_path), source_name=filename)
+    docs: list[Document] = service.load_file(upload_path, source_name=filename)
 
     records_written = write_documents_to_jsonl(write_path, docs)
 
@@ -65,17 +69,17 @@ async def chunk_documents_from_jsonl_activity(parsed_documents_path: str, filena
             if line_number % 500 == 0:
                 activity.heartbeat(f"Reading parsed line {line_number} from {parsed_path}")
 
-                text = line.strip()
-                if not text:
-                    continue
+            text = line.strip()
+            if not text:
+                continue
 
-                payload = json.loads(text)
-                documents.append(
-                    Document(
-                        page_content=payload["page_content"],
-                        metadata=payload["metadata"]
-                    )
+            payload = json.loads(text)
+            documents.append(
+                Document(
+                    page_content=payload["page_content"],
+                    metadata=payload["metadata"]
                 )
+            )
 
     upload_path: Path = parsed_path.parent.parent / Path(filename).name
     write_path = spill_path_for_upload(upload_path, filename, "chunks")
@@ -86,7 +90,7 @@ async def chunk_documents_from_jsonl_activity(parsed_documents_path: str, filena
     records_written = write_documents_to_jsonl(write_path, chunked_docs)
     activity.logger.info(f"Chunked {records_written} chunks to {write_path}")
 
-    return {"write_path": str(write_path), "records_written": records_written, "stage": "chunked"}
+    return {"write_path": str(write_path), "records_written": records_written, "stage": "chunks"}
 
 
 @activity.defn(name="index_documents_activity")
