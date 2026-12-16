@@ -8,10 +8,11 @@ with workflow.unsafe.imports_passed_through():
     from app.temporal.activities.ingestion import (
         chunk_documents_activity,
         index_documents_activity,
-        parse_documents_activity,
+        parse_documents_activity, parse_documents_to_jsonl_activity, chunk_documents_from_jsonl_activity,
+        index_documents_from_jsonl_activity,
     )
 
-DEFAULT_INDEX_BATCH_SIZE = 100
+DEFAULT_INDEX_BATCH_SIZE = 100  # Ideally loaded from the environment
 
 
 @dataclass
@@ -50,26 +51,50 @@ class BatchIngestionWorkflow:
         for file in files:
             self.progress.current_filename = file.filename
 
-            doc_dicts = await workflow.execute_activity(
-                parse_documents_activity,
-                args=[file.local_path, file.filename],
-                start_to_close_timeout=timedelta(minutes=30))
+            # doc_dicts = await workflow.execute_activity(
+            #     parse_documents_activity,
+            #     args=[file.local_path, file.filename],
+            #     start_to_close_timeout=timedelta(minutes=30))
 
-            chunk_dicts = await workflow.execute_activity(
-                activity=chunk_documents_activity,
-                args=[doc_dicts],
-                start_to_close_timeout=timedelta(minutes=30))
+            parsed = await workflow.execute_activity(
+                parse_documents_to_jsonl_activity,
+                args=[file.local_path, file.filename],
+                start_to_close_timeout=timedelta(minutes=30),
+            )
+
+            # chunk_dicts = await workflow.execute_activity(
+            #     activity=chunk_documents_activity,
+            #     args=[doc_dicts],
+            #     start_to_close_timeout=timedelta(minutes=30))
+
+            chunks = await workflow.execute_activity(
+                chunk_documents_from_jsonl_activity,
+                args=[parsed["write_path"], file.filename],
+                start_to_close_timeout=timedelta(minutes=30),
+            )
+
+            # indexed = 0
+            # for start in range(0, len(chunk_dicts), batch_size):
+            #     batch = chunk_dicts[start:start + batch_size]
+            #     count = await workflow.execute_activity(
+            #         index_documents_activity,
+            #         args=[batch],
+            #         start_to_close_timeout=timedelta(minutes=30),
+            #         heartbeat_timeout=timedelta(minutes=5),
+            #     )
+            #     indexed += count
 
             indexed = 0
-            for start in range(0, len(chunk_dicts), batch_size):
-                batch = chunk_dicts[start:start + batch_size]
+            for start in range(0, chunks["chunks_count"], batch_size):
                 count = await workflow.execute_activity(
-                    index_documents_activity,
-                    args=[batch],
+                    index_documents_from_jsonl_activity,
+                    args=[chunks["write_path"], start, batch_size],
                     start_to_close_timeout=timedelta(minutes=30),
                     heartbeat_timeout=timedelta(minutes=5),
                 )
                 indexed += count
+
+            # TODO: a clean-up activity that deletes the parsed and chunks files
 
             self.progress.files_completed += 1
 
